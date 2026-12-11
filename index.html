@@ -240,6 +240,7 @@
       <div><b>ยอดเบิกจ่าย</b> = ผลรวม &ldquo;เบิกค่าเตรียมแปลงแล้ว&rdquo; + &ldquo;เบิกค่าระบบน้ำแล้ว&rdquo;</div>
       <div><b>ตรวจสอบสิทธิเจ้าของที่ดิน</b> = อิงคอลัมน์ &ldquo;ไม่ใช่เจ้าของแปลง&rdquo; และ &ldquo;สถานะเอกสาร&rdquo; (เฉพาะแปลงที่ทำสัญญาแล้ว)</div>
       <div><b>ทีม A / ทีม B</b> = อิงคอลัมน์ &ldquo;Promotor&rdquo; &middot; A01-2026 = ทีม A, B01-2026 = ทีม B</div>
+      <div><b>ยกเลิกหลังลงนามแล้ว</b> = แปลงที่ &ldquo;เซ็นสัญญาแล้ว&rdquo; = 1 แต่คอลัมน์ &ldquo;สถานะแปลง&rdquo; ถูกปรับเป็น &ldquo;ยกเลิก&rdquo; ในภายหลัง</div>
     </div>
     <div class="meta">หน้านี้ดึงข้อมูลตรงจาก Google Sheet ทุกครั้งที่เปิด/รีเฟรช (เรียลไทม์) &middot; เป็นหน้าสถิตบน GitHub Pages ไม่มีการเก็บข้อมูลส่วนตัวใด ๆ ไว้บนเซิร์ฟเวอร์</div>
   </footer>
@@ -435,11 +436,17 @@
     var contractedNotSigned = contractedPlots - contractedSigned;
 
     var plantedPlots = 0, plantedRai = 0, seedlingsDisbursed = 0, seedlingsRemaining = 0;
+    var cancelledAfterSignPlots = 0, cancelledAfterSignRai = 0;
     df1.forEach(function(r){
       var planted = r[c1.plotStatus] === "ปลูกแล้ว";
       if (planted) { plantedPlots++; plantedRai += parseNum(r[c1.rai]); }
       seedlingsDisbursed += parseNum(r[c1.disbursedBamboo]);
       seedlingsRemaining += parseNum(r[c1.remainingBamboo]);
+      // ไร่ที่ยกเลิกหลังลงนามแล้ว: เซ็นสัญญาแล้ว (เซ็นสัญญาแล้ว=1) แต่คอลัมน์ "สถานะแปลง" (col T) ถูกปรับเป็น "ยกเลิก" ภายหลัง
+      if (parseBool(r[c1.signed]) && r[c1.plotStatus] === "ยกเลิก") {
+        cancelledAfterSignPlots++;
+        cancelledAfterSignRai += parseNum(r[c1.rai]);
+      }
     });
     var notPlantedPlots = contractedPlots - plantedPlots;
     var notPlantedRai = contractedRai - plantedRai;
@@ -527,6 +534,7 @@
       contracted: { farmers: contractedFarmers, plots: contractedPlots, raiRegistered: round2(contractedRai), signed: contractedSigned, notSigned: contractedNotSigned },
       interested: { farmers: interestedFarmers, plots: interestedPlots, raiRegistered: round2(interestedRai), signed: interestedSigned, notSigned: interestedNotSigned, byStatus: byStatus, byProvince: byProvince },
       planting: { plantedPlots: plantedPlots, plantedRai: round2(plantedRai), notPlantedPlots: notPlantedPlots, notPlantedRai: round2(notPlantedRai), seedlingsDisbursed: round2(seedlingsDisbursed), seedlingsRemaining: round2(seedlingsRemaining) },
+      cancelledAfterSign: { plots: cancelledAfterSignPlots, rai: round2(cancelledAfterSignRai) },
       finance: { prepBudget: round2(prepBudget), prepDisbursed: round2(prepDisbursed), irrigationBudget: round2(irrBudget), irrigationDisbursed: round2(irrDisbursed) },
       verification: { totalPlots: contractedPlots, selfOwner: selfOwner, notOwner: notOwner, ownerUnspecified: ownerUnspecified, statusBreakdown: statusBreakdown },
       teams: teams
@@ -563,6 +571,10 @@
       { accent:"var(--warn-dot)", tag:"วางแผนปลูก", label:"แปลงที่ยังไม่ได้ปลูกไผ่",
         value: fmt(d.planting.notPlantedRai,1) + " <small>ไร่</small>",
         sub: fmt(d.planting.notPlantedPlots) + " แปลง (จาก " + fmt(d.contracted.plots) + " แปลงที่ทำสัญญาทั้งหมด)" },
+      { accent:"var(--bad)", tag:"ยกเลิกหลังเซ็น", label:"ไร่ที่ยกเลิกหลังลงนามสัญญาแล้ว",
+        value: fmt((d.cancelledAfterSign && d.cancelledAfterSign.rai) || 0,1) + " <small>ไร่</small>",
+        sub: fmt((d.cancelledAfterSign && d.cancelledAfterSign.plots) || 0) + " แปลง &middot; อิงคอลัมน์ \"สถานะแปลง\" = ยกเลิก",
+        valueColor:"var(--bad)" },
       { accent:"var(--blue-strong)", tag:"ทุกแปลงที่ทำสัญญา", label:"กล้าไผ่ที่ยังเหลือต้องเบิก",
         value: fmt(d.planting.seedlingsRemaining) + " <small>ต้น</small>",
         sub: "เบิกไปแล้ว " + fmt(d.planting.seedlingsDisbursed) + " ต้น" },
@@ -576,7 +588,9 @@
       card.style.setProperty("--accent", t.accent);
       card.appendChild(el("div","kpi-tag", t.tag));
       card.appendChild(el("div","kpi-label", t.label));
-      card.appendChild(el("div","kpi-value", t.value));
+      var valueEl = el("div","kpi-value", t.value);
+      if (t.valueColor) valueEl.style.color = t.valueColor;
+      card.appendChild(valueEl);
       card.appendChild(el("div","kpi-sub", t.sub));
       grid.appendChild(card);
     });
